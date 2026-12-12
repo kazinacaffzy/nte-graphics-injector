@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.spec
+
+# Virtual environments
+.venv/
+venv/
+
+# Build output
+build/
+dist/
+releases/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+
+# Backups and pre-patch copies
+*.bak*
+*.replaced_backup
+*.devkit_backup_*
+*.original.jpg
+*.backup*
+*.pre_*
+
+# Local application settings and user data
+settings.json
+.nte_settings.json
+.nte_custom_profiles.json
+.nte_display_state.json
+.nte_preview_image
+
+# Local configuration and secrets
+.env
+.env.*
+*.pem
+*.key
+secrets.json
+
+# Local game configuration - never publish
+Scalability.ini
+
+# Local developer files
+.DS_Store
+Thumbs.db
