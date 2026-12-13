@@ -63,6 +63,23 @@ class TestWindowsProcessDetection(unittest.TestCase):
         )
 
     @patch("nte_platform.processes.subprocess.run")
+    def test_falls_back_when_powershell_returns_error(self, run):
+        run.side_effect = [
+            Mock(returncode=1, stdout="", stderr="PowerShell failed"),
+            Mock(
+                returncode=0,
+                stdout=json.dumps({"Id": 4321, "ProcessName": "HTGame"}),
+            ),
+        ]
+
+        result = find_game_processes_windows()
+
+        self.assertEqual(result, [(4321, "HTGame")])
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0].args[0][0], "powershell.exe")
+        self.assertEqual(run.call_args_list[1].args[0][0], "pwsh.exe")
+
+    @patch("nte_platform.processes.subprocess.run")
     def test_empty_process_list(self, run):
         run.return_value = Mock(returncode=0, stdout="")
 
@@ -85,6 +102,7 @@ class TestWindowsProcessDetection(unittest.TestCase):
         )
 
         self.assertEqual(find_game_processes_windows(), [])
+        self.assertEqual(run.call_count, 2)
 
 
 if __name__ == "__main__":

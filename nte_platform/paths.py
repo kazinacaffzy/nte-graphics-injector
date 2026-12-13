@@ -3,8 +3,46 @@
 
 import ntpath
 import os
+import shutil
 import re
 import sys
+
+
+
+def _windows_steam_registry_paths():
+    """Return Steam install paths registered in the Windows registry."""
+    try:
+        import winreg
+    except ImportError:
+        return []
+
+    locations = (
+        (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam"),
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam"),
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam"),
+    )
+
+    paths = []
+    seen = set()
+
+    for hive, key_name in locations:
+        try:
+            with winreg.OpenKey(hive, key_name) as key:
+                value, _ = winreg.QueryValueEx(key, "InstallPath")
+        except OSError:
+            continue
+
+        if not isinstance(value, str) or not value.strip():
+            continue
+
+        value = ntpath.normpath(value.strip())
+        normalized = value.casefold()
+
+        if normalized not in seen:
+            seen.add(normalized)
+            paths.append(value)
+
+    return paths
 
 STEAM_APP_ID = "4508340"
 
@@ -64,6 +102,46 @@ def app_data_dir(system=None, env=None, home=None):
     return os.path.join(base, "nte-graphics-injector")
 
 
+
+
+def migrate_legacy_app_data(legacy_home, destination):
+    "Copy legacy user data without overwriting destination files."
+    os.makedirs(destination, exist_ok=True)
+    copied = []
+
+    filenames = (
+        ".nte_settings.json",
+        ".nte_custom_profiles.json",
+        ".nte_display_state.json",
+        ".nte_preview_image",
+        ".nte_preview_dir",
+    )
+
+    for filename in filenames:
+        source = os.path.join(legacy_home, filename)
+        target = os.path.join(destination, filename)
+        if os.path.isfile(source) and not os.path.exists(target):
+            shutil.copy2(source, target)
+            copied.append(filename)
+
+    source_backups = os.path.join(legacy_home, ".nte_backups")
+    target_backups = os.path.join(destination, ".nte_backups")
+
+    if os.path.isdir(source_backups):
+        for current, directories, files in os.walk(source_backups):
+            relative = os.path.relpath(current, source_backups)
+            target_dir = target_backups if relative == "." else os.path.join(target_backups, relative)
+            os.makedirs(target_dir, exist_ok=True)
+            for filename in files:
+                source = os.path.join(current, filename)
+                target = os.path.join(target_dir, filename)
+                if not os.path.exists(target):
+                    shutil.copy2(source, target)
+                    copied.append(os.path.relpath(target, destination))
+
+    return copied
+
+
 def parse_steam_library_vdf(text):
     """Extract library paths from Steam libraryfolders.vdf."""
     result = []
@@ -91,6 +169,9 @@ def steam_library_roots(system=None, env=None, home=None):
         # Explicit Steam path takes priority.
         if env.get("STEAM_PATH"):
             bases.append(env["STEAM_PATH"])
+
+        # Check registered Steam installations before standard locations.
+        bases.extend(_windows_steam_registry_paths())
 
         # Standard Windows Steam installation locations.
         for key in ("PROGRAMFILES(X86)", "PROGRAMFILES"):

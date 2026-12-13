@@ -113,6 +113,23 @@ def build_application(name: str, console: bool) -> Path:
         "--collect-submodules", "nte_platform",
     ]
 
+    if platform_name == "windows":
+        from PIL import Image
+
+        icon_source = PROJECT_ROOT / "developer_kit" / "assets" / "app_icon.png"
+        icon_file = PROJECT_ROOT / "build" / "NTEGraphicsInjector.ico"
+
+        if icon_source.is_file():
+            with Image.open(icon_source) as image:
+                image.convert("RGBA").save(
+                    icon_file,
+                    format="ICO",
+                    sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)],
+                )
+            command.extend(["--icon", str(icon_file)])
+        else:
+            raise FileNotFoundError(f"Windows application icon missing: {icon_source}")
+
     command.append("--console" if console else "--windowed")
     command.append(str(SOURCE_FILE))
 

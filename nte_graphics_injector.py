@@ -26,6 +26,8 @@ from nte_platform.paths import (
     steam_library_roots as _platform_steam_library_roots,
     resolve_config_dir as _platform_resolve_config_dir,
     find_config_dir as _platform_find_config_dir,
+    app_data_dir as _platform_app_data_dir,
+    migrate_legacy_app_data as _platform_migrate_legacy_app_data,
 )
 
 try:
@@ -65,12 +67,20 @@ def find_config_dir():
 
 
 BASE_PATH = find_config_dir()
-BACKUP_DIR = os.path.join(HOME, ".nte_backups")
-CUSTOM_PROFILES_FILE = os.path.join(HOME, ".nte_custom_profiles.json")
-SETTINGS_FILE = os.path.join(HOME, ".nte_settings.json")
-DISPLAY_STATE_FILE = os.path.join(HOME, ".nte_display_state.json")
-PREVIEW_IMAGE_FILE = os.path.join(HOME, ".nte_preview_image")
-PREVIEW_DIR_FILE = os.path.join(HOME, ".nte_preview_dir")
+
+# Linux keeps its existing storage paths. Windows uses AppData.
+if os.name == "nt":
+    APP_DATA_DIR = _platform_app_data_dir()
+    _platform_migrate_legacy_app_data(HOME, APP_DATA_DIR)
+else:
+    APP_DATA_DIR = HOME
+
+BACKUP_DIR = os.path.join(APP_DATA_DIR, ".nte_backups")
+CUSTOM_PROFILES_FILE = os.path.join(APP_DATA_DIR, ".nte_custom_profiles.json")
+SETTINGS_FILE = os.path.join(APP_DATA_DIR, ".nte_settings.json")
+DISPLAY_STATE_FILE = os.path.join(APP_DATA_DIR, ".nte_display_state.json")
+PREVIEW_IMAGE_FILE = os.path.join(APP_DATA_DIR, ".nte_preview_image")
+PREVIEW_DIR_FILE = os.path.join(APP_DATA_DIR, ".nte_preview_dir")
 SUPPORT_EMAIL = "zacxs@outlook.com"
 DEFAULT_PROFILE = "Caffzy Dark Realism"
 
@@ -118,6 +128,7 @@ DEFAULT_SETTINGS = {
     "display_auto_apply_profile": True,
     "force_dx12": False,
     "config_dir_override": "",
+    "game_executable_path": "",
     "preset_overrides": {},
     "quality_overrides": {},
     "profile_screenshots": {},
@@ -1120,6 +1131,7 @@ class CaffzyGraphicsProgInject:
         self.settings = {**DEFAULT_SETTINGS, **load_json_dict(SETTINGS_FILE)}
         self.config_dir_override = str(self.settings.get("config_dir_override") or "").strip()
         self.game_install_dir = str(self.settings.get("game_install_dir") or "").strip()
+        self.game_executable_path = str(self.settings.get("game_executable_path") or "").strip()
         if not isinstance(self.settings.get("preset_overrides"), dict):
             self.settings["preset_overrides"] = {}
         start_profile = self.settings.get("profile")
@@ -1457,6 +1469,7 @@ class CaffzyGraphicsProgInject:
             "force_dx12": bool(self.settings.get("force_dx12", False)),
             "config_dir_override": getattr(self, "config_dir_override", ""),
             "game_install_dir": getattr(self, "game_install_dir", ""),
+            "game_executable_path": getattr(self, "game_executable_path", ""),
             "profile_displays": {**profile_displays, self.selected_profile.get(): self._capture_display_profile()},
         })
         self.settings.update(self._display_settings_snapshot())
@@ -1720,6 +1733,14 @@ class CaffzyGraphicsProgInject:
         tk.Button(setup_actions, text="SET DX12 IN ENGINE.INI", command=self.set_dx12_mode,
                   bg=THEME["field"], fg=THEME["success"], relief="flat", bd=0,
                   font=("Arial", 9, "bold"), padx=10, pady=6).pack(side="left")
+        tk.Button(setup_actions, text="BROWSE GAME / LAUNCHER",
+                  command=self.browse_game_executable,
+                  bg=THEME["field"], fg=THEME["info"], relief="flat", bd=0,
+                  font=("Arial", 9, "bold"), padx=10, pady=6).pack(side="left", padx=(8, 0))
+        tk.Button(setup_actions, text="BROWSE CONFIG FOLDER",
+                  command=self.browse_config_directory,
+                  bg=THEME["field"], fg=THEME["info"], relief="flat", bd=0,
+                  font=("Arial", 9, "bold"), padx=10, pady=6).pack(side="left", padx=(8, 0))
         row2 = tk.Frame(disp, bg=THEME["panel"])
         row2.pack(fill="x", padx=10, pady=(0, 8))
         tk.Checkbutton(row2, text="Lock Engine.ini read-only after injecting", variable=self.lock_var, command=self._on_display_change, bg=THEME["panel"], fg=THEME["fg_dim"], selectcolor=THEME["field"], activebackground=THEME["panel"], activeforeground=THEME["accent"], font=("Arial", 9)).pack(anchor="w")
@@ -3845,6 +3866,56 @@ class CaffzyGraphicsProgInject:
         self.status_label.config(text=f"Purged profile: {name}", fg=THEME["warn"])
         self.write_log_message(f"USER PROFILE: Removed custom node '{name}'")
 
+    def browse_game_executable(self):
+        """Select the exact game or launcher executable."""
+        initial = getattr(self, "game_install_dir", "") or HOME
+        if not os.path.isdir(initial):
+            initial = HOME
+        self.root.lift()
+        self.root.update_idletasks()
+        path = filedialog.askopenfilename(
+            parent=self.root,
+            title="Choose NTE game or launcher executable",
+            initialdir=initial,
+            filetypes=[("Windows executables", "*.exe"), ("All files", "*.*")],
+        )
+        if not path:
+            return
+        if not os.path.isfile(path):
+            self._dialog_warn("Invalid Executable", "The selected executable does not exist.")
+            return
+        self.game_executable_path = os.path.abspath(path)
+        self.game_install_dir = os.path.dirname(self.game_executable_path)
+        self.settings["game_executable_path"] = self.game_executable_path
+        self.settings["game_install_dir"] = self.game_install_dir
+        self._save_settings()
+        self.write_log_message(f"GAME LINK: selected executable={self.game_executable_path}")
+        self.status_label.config(text="Game executable linked", fg=THEME["success"])
+
+    def browse_config_directory(self):
+        """Select the directory containing the game Engine.ini."""
+        initial = getattr(self, "config_dir_override", "") or BASE_PATH
+        if not os.path.isdir(initial):
+            initial = HOME
+        self.root.lift()
+        self.root.update_idletasks()
+        path = filedialog.askdirectory(
+            parent=self.root,
+            title="Choose NTE Config folder (contains Engine.ini)",
+            initialdir=initial,
+            mustexist=True,
+        )
+        if not path:
+            return
+        if not os.path.isdir(path):
+            self._dialog_warn("Invalid Config Folder", "The selected config directory does not exist.")
+            return
+        self.config_dir_override = os.path.abspath(path)
+        self.settings["config_dir_override"] = self.config_dir_override
+        self._save_settings()
+        self.write_log_message(f"GAME LINK: selected config={self.config_dir_override}")
+        self.status_label.config(text="NTE config folder linked", fg=THEME["success"])
+
     def scan_and_link_game_files(self):
         """Locate the Steam install and matching Proton config directory without editing game binaries."""
         matches = []
@@ -4281,8 +4352,40 @@ class CaffzyGraphicsProgInject:
             return False
 
     def launch_game(self):
-        # UE recognizes -dx12; this is a launch argument, not a promise that
-        # the game's launcher/build will honor a per-user RHI config override.
+        if os.name == "nt":
+            executable = str(getattr(self, "game_executable_path", "") or "").strip()
+            if executable:
+                executable = os.path.abspath(os.path.expandvars(os.path.expanduser(executable)))
+                if not os.path.isfile(executable):
+                    self._dialog_error("Launch Failed", f"Selected executable was not found: {executable}")
+                    return
+                args = [executable]
+                if self.settings.get("force_dx12"):
+                    args.append("-dx12")
+                working_dir = str(getattr(self, "game_install_dir", "") or "").strip()
+                if not os.path.isdir(working_dir):
+                    working_dir = os.path.dirname(executable)
+                try:
+                    subprocess.Popen(args, cwd=working_dir or None)
+                    self.write_log_message(f"LAUNCHING: {executable}")
+                    self.status_label.config(text="Launching selected executable...", fg=THEME["info"])
+                except OSError as err:
+                    self.write_log_message(f"LAUNCH ERROR: {err}")
+                    self._dialog_error("Launch Failed", str(err))
+                return
+
+            url = (f"steam://run/{STEAM_APP_ID}//-dx12"
+                   if self.settings.get("force_dx12") else f"steam://rungameid/{STEAM_APP_ID}")
+            try:
+                os.startfile(url)
+                self.write_log_message(f"LAUNCHING: {url} via Windows URL handler")
+                self.status_label.config(text="Launching game via Steam...", fg=THEME["info"])
+            except OSError as err:
+                self.write_log_message(f"LAUNCH ERROR: {err}")
+                self._dialog_error("Launch Failed", "Could not open the Steam game link. Select the game executable or launch it from Steam manually.")
+            return
+
+        # Preserve the existing Linux Steam launch behaviour.
         url = (f"steam://run/{STEAM_APP_ID}//-dx12"
                if self.settings.get("force_dx12") else f"steam://rungameid/{STEAM_APP_ID}")
         for cmd in (["xdg-open", url], ["steam", url]):
@@ -4292,9 +4395,9 @@ class CaffzyGraphicsProgInject:
                     self.write_log_message(f"LAUNCHING: {url} via {cmd[0]}")
                     self.status_label.config(text="Launching game via Steam...", fg=THEME["info"])
                     return
-                except OSError as e:
-                    self.write_log_message(f"LAUNCH: {cmd[0]} failed: {e}")
-        self._dialog_error("Launch Failed", "Could not find xdg-open or steam to start the game.\nLaunch it from Steam manually.")
+                except OSError as err:
+                    self.write_log_message(f"LAUNCH: {cmd[0]} failed: {err}")
+        self._dialog_error("Launch Failed", "Could not find xdg-open or steam to start the game. Launch it from Steam manually.")
 
     def inject_and_launch(self):
         if self.execute_live_injection():

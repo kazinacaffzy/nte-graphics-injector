@@ -94,7 +94,9 @@ def find_game_processes_windows():
                     0,
                 ),
             )
-            break
+            if result.returncode == 0:
+                break
+            # Try the next PowerShell executable if this one failed.
 
         except (OSError, subprocess.SubprocessError):
             continue

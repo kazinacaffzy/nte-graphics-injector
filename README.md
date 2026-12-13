@@ -60,6 +60,41 @@ Install the build dependencies:
 
     .venv/bin/pip install -r developer_kit/requirements-build.txt
 
+## Native Windows setup
+
+Run these commands in PowerShell from the project directory.
+
+Create and prepare the virtual environment:
+
+    py -3 -m venv .venv
+    .\.venv\Scripts\python.exe -m pip install --upgrade pip
+    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+    .\.venv\Scripts\python.exe -m pip install -r developer_kit/requirements-build.txt
+
+Run tests:
+
+    .\.venv\Scripts\python.exe -m unittest discover -s developer_kit/tests -v
+
+Build the Windows application:
+
+    .\.venv\Scripts\python.exe developer_kit/build.py
+
+For diagnostic console output:
+
+    .\.venv\Scripts\python.exe developer_kit/build.py --console
+
+Package the Windows release:
+
+    .\.venv\Scripts\python.exe developer_kit/release_windows.py
+
+The Windows application is built under `dist/windows/`.
+The ZIP release is created under `releases/`.
+
+Build and package Windows releases on native Windows.
+A Linux build is not a substitute for a Windows build.
+Extract the ZIP before running `run.bat`, and keep the
+complete `NTEGraphicsInjector` directory together.
+
 ## Run tests
 
 Compile the Python source:

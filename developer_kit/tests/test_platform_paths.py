@@ -1,10 +1,14 @@
 
 import unittest
 import ntpath
+import os
+import tempfile
+from unittest.mock import patch
 
 from nte_platform.paths import (
     detect_platform,
     app_data_dir,
+    migrate_legacy_app_data,
     parse_steam_library_vdf,
     steam_library_roots,
     resolve_config_dir,
@@ -106,6 +110,41 @@ class TestSteamDiscovery(unittest.TestCase):
 
         self.assertEqual(roots, [r"D:\Games\Steam"])
 
+    @patch("nte_platform.paths._windows_steam_registry_paths")
+    def test_registry_steam_path_precedes_standard_location(self, registry):
+        registry.return_value = [r"D:\RegisteredSteam"]
+
+        roots = steam_library_roots(
+            "win32",
+            {"PROGRAMFILES(X86)": r"C:\Program Files (x86)"},
+        )
+
+        self.assertEqual(
+            roots,
+            [
+                r"D:\RegisteredSteam",
+                r"C:\Program Files (x86)\Steam",
+            ],
+        )
+
+    @patch("nte_platform.paths._windows_steam_registry_paths")
+    def test_explicit_steam_path_precedes_registry(self, registry):
+        registry.return_value = [r"E:\RegisteredSteam"]
+
+        roots = steam_library_roots(
+            "win32",
+            {"STEAM_PATH": r"D:\ExplicitSteam"},
+        )
+
+        self.assertEqual(
+            roots[0],
+            r"D:\ExplicitSteam",
+        )
+        self.assertEqual(
+            roots[1],
+            r"E:\RegisteredSteam",
+        )
+
 
 class TestConfigurationPaths(unittest.TestCase):
 
@@ -154,3 +193,63 @@ class TestConfigurationPaths(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class TestLegacyAppDataMigration(unittest.TestCase):
+
+    def test_copies_legacy_files_and_preserves_existing_destination(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            legacy = os.path.join(temporary, "legacy")
+            destination = os.path.join(temporary, "appdata")
+            os.makedirs(legacy)
+            os.makedirs(destination)
+
+            with open(os.path.join(legacy, ".nte_settings.json"), "w") as f:
+                f.write("legacy")
+            with open(os.path.join(destination, ".nte_settings.json"), "w") as f:
+                f.write("existing")
+            with open(os.path.join(legacy, ".nte_custom_profiles.json"), "w") as f:
+                f.write("profile")
+
+            old_backups = os.path.join(legacy, ".nte_backups")
+            os.makedirs(old_backups)
+            with open(os.path.join(old_backups, "Engine.ini.original"), "w") as f:
+                f.write("original engine backup")
+            with open(os.path.join(old_backups, "Scalability.ini.original"), "w") as f:
+                f.write("historical protected-file backup")
+
+            copied = migrate_legacy_app_data(legacy, destination)
+
+            with open(os.path.join(destination, ".nte_settings.json")) as f:
+                self.assertEqual(f.read(), "existing")
+            with open(os.path.join(destination, ".nte_custom_profiles.json")) as f:
+                self.assertEqual(f.read(), "profile")
+            with open(os.path.join(destination, ".nte_backups", "Engine.ini.original")) as f:
+                self.assertEqual(f.read(), "original engine backup")
+            with open(os.path.join(destination, ".nte_backups", "Scalability.ini.original")) as f:
+                self.assertEqual(f.read(), "historical protected-file backup")
+
+            self.assertIn(".nte_custom_profiles.json", copied)
+            self.assertNotIn(".nte_settings.json", copied)
+            self.assertTrue(os.path.isfile(os.path.join(legacy, ".nte_settings.json")))
+            self.assertTrue(os.path.isfile(os.path.join(old_backups, "Engine.ini.original")))
+
+    def test_repeat_migration_does_not_overwrite_destination(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            legacy = os.path.join(temporary, "legacy")
+            destination = os.path.join(temporary, "appdata")
+            os.makedirs(legacy)
+            with open(os.path.join(legacy, ".nte_preview_image"), "w") as f:
+                f.write("/legacy/preview.png")
+
+            migrate_legacy_app_data(legacy, destination)
+
+            with open(os.path.join(destination, ".nte_preview_image"), "w") as f:
+                f.write("/new/preview.png")
+
+            copied = migrate_legacy_app_data(legacy, destination)
+
+            with open(os.path.join(destination, ".nte_preview_image")) as f:
+                self.assertEqual(f.read(), "/new/preview.png")
+            self.assertEqual(copied, [])
