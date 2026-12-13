@@ -1,8 +1,18 @@
 # NTE Graphics Injector
 
-A graphics configuration utility for Neverness to Everness (NTE).
+A desktop graphics configuration and display management utility for **Neverness to Everness (NTE)**, created by **Caffzy**.
 
-NTE Graphics Injector helps manage graphics settings, display controls, profiles and visual adjustments through a desktop interface.
+NTE Graphics Injector brings graphics profiles, Engine.ini configuration, display controls and colour-management tools together in one convenient interface. It includes Linux and Windows platform support, with a shared source project and developer kit.
+
+## Screenshots
+
+Screenshots of the application interface, including its graphics, display and profile-management tools.
+
+| Application | Application |
+|:---:|:---:|
+| ![Application screenshot 1](docs/screenshots/app1.png) | ![Application screenshot 2](docs/screenshots/app2.png) |
+| ![Application screenshot 3](docs/screenshots/app3.png) | ![Application screenshot 4](docs/screenshots/app4.png) |
+| ![Application screenshot 5](docs/screenshots/app5.png) | ![Application screenshot 6](docs/screenshots/app6.png) |
 
 ## Features
 
@@ -17,9 +27,29 @@ NTE Graphics Injector helps manage graphics settings, display controls, profiles
 ## Platform support
 
 - **Linux:** Built, packaged and tested on Linux.
-- **Windows:** Windows platform code and native build support are included, but a Windows release has not yet been verified.
+- **Windows:** Automated tests, native build and release packaging have succeeded in GitHub Actions. Real-world testing on a Windows PC is still pending.
 
 Build each release natively on its target operating system using the same developer kit.
+
+Windows support is still being validated. Some hardware-specific display and colour controls are unavailable on Windows.
+
+## Getting started
+
+### Downloads
+
+- [GitHub Releases](https://github.com/kazinacaffzy/nte-graphics-injector/releases) — published application packages when available.
+- [GitHub repository](https://github.com/kazinacaffzy/nte-graphics-injector) — source code and project files.
+- [Windows build workflows](https://github.com/kazinacaffzy/nte-graphics-injector/actions) — Windows build results and temporary downloadable artifacts.
+
+There is currently no permanent release package published on GitHub Releases. When a release is published, it will appear on that page.
+
+Until then, Windows builds can be obtained from successful Windows build workflow runs. Open a successful run and download its artifact from the Artifacts section. You may need to sign in to GitHub. These downloads are temporary and expire after the workflow's artifact retention period.
+
+### Which instructions should I follow?
+
+- **Want to run the Linux application?** Follow the Linux installation or source instructions below.
+- **Have a Windows release ZIP or workflow artifact?** Extract the complete download and run `run.bat` from the extracted folder. Keep the complete `NTEGraphicsInjector` directory together.
+- **Want to modify the application or build a release?** Follow the developer setup and build instructions in this README.
 
 ## Project structure
 
@@ -29,17 +59,20 @@ Build each release natively on its target operating system using the same develo
 - `developer_kit/patches/` — Application patch tooling.
 - `developer_kit/tests/` — Automated tests.
 - `developer_kit/assets/` — Developer kit assets.
+- `docs/screenshots/` — README application screenshots.
 - `VERSION` — Application version.
 - `requirements.txt` — Runtime dependencies.
 - `LICENSE` — MIT License.
 
-The developer kit and source project are the canonical place for changes. Packaged applications should be built from this source rather than edited directly.
+The developer kit and source project are the canonical location for development and changes. Make changes here, then rebuild the packaged application. Do not edit packaged application files directly.
 
 ## Requirements
 
+These requirements apply when running the application from source or building it. Packaged application users do not normally need to install Python or the development dependencies separately.
+
 - Python 3.10 or newer.
 - Linux or Windows, depending on the target build.
-- Tkinter.
+- Tkinter (on some Linux distributions, install it separately using your package manager).
 - Dependencies listed in `requirements.txt`.
 
 ## Run from source on Linux
@@ -53,12 +86,6 @@ From the project directory:
 Launch the application:
 
     .venv/bin/python nte_graphics_injector.py
-
-## Developer kit setup
-
-Install the build dependencies:
-
-    .venv/bin/pip install -r developer_kit/requirements-build.txt
 
 ## Native Windows setup
 
@@ -99,15 +126,21 @@ complete `NTEGraphicsInjector` directory together.
 
 Compile the Python source:
 
-    python3 -m py_compile nte_graphics_injector.py nte_platform/*.py developer_kit/*.py developer_kit/patches/*.py
+    .venv/bin/python -m py_compile nte_graphics_injector.py nte_platform/*.py developer_kit/*.py developer_kit/patches/*.py
 
 Run the automated tests:
 
-    python3 -m unittest discover -s developer_kit/tests -v
+    .venv/bin/python -m unittest discover -s developer_kit/tests -v
 
-## Build the application
+## Developer kit setup (Linux)
 
-Build on the target operating system:
+First complete the Linux source setup above to create the virtual environment and install the runtime dependencies. Then install the additional tools needed to build and package the application:
+
+    .venv/bin/pip install -r developer_kit/requirements-build.txt
+
+## Build the Linux application
+
+Build the Linux application from the project directory:
 
     .venv/bin/python developer_kit/build.py
 
