@@ -2,6 +2,7 @@
 """Cross-platform Steam and NTE configuration path discovery."""
 
 import ntpath
+import posixpath
 import os
 import shutil
 import re
@@ -96,10 +97,10 @@ def app_data_dir(system=None, env=None, home=None):
 
     base = env.get("XDG_DATA_HOME")
 
-    if not base or not os.path.isabs(base):
-        base = os.path.join(home, ".local", "share")
+    if not base or not posixpath.isabs(base):
+        base = posixpath.join(home, ".local", "share")
 
-    return os.path.join(base, "nte-graphics-injector")
+    return posixpath.join(base, "nte-graphics-injector")
 
 
 
