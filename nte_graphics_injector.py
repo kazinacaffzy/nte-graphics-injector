@@ -2,7 +2,7 @@
 """
 Caffzy Graphics Prog Inject
 Graphical tweak injector for NTE: Neverness to Everness (Steam, AppID 4508340).
-Release v6.1.1 - Caffzy Graphic Programming Injector
+Release v6.1.2 - Caffzy Graphic Programming Injector
 """
 
 import glob
@@ -47,7 +47,7 @@ except ImportError:
 # ─────────────────────────────────────────────────────────────────────────────
 # OPERATIONAL CONFIG
 # ─────────────────────────────────────────────────────────────────────────────
-VERSION = "6.1.1"
+VERSION = "6.1.2"
 STEAM_APP_ID = "4508340"
 HOME = os.path.expanduser("~")
 
@@ -132,6 +132,7 @@ DEFAULT_SETTINGS = {
     "preset_overrides": {},
     "quality_overrides": {},
     "profile_screenshots": {},
+    "nanite_disabled_profiles": {},
 }
 
 THEME = {
@@ -2269,6 +2270,38 @@ class CaffzyGraphicsProgInject:
                         text="Only the Lumen controls below are written to Engine.ini. Preview-only and unused graphics sliders have been removed.",
                         font=("Arial", 9), bg=THEME["panel"], fg=THEME["fg_dim"], wraplength=820, justify="left")
         note.pack(anchor="w", padx=16, pady=(2, 6))
+
+        nanite_profiles = self.settings.get("nanite_disabled_profiles", {})
+        if not isinstance(nanite_profiles, dict):
+            nanite_profiles = {}
+        self.nanite_disabled_var = tk.BooleanVar(
+            master=self.tab_sliders,
+            value=bool(nanite_profiles.get(self.selected_profile.get(), False))
+        )
+        nanite_row = tk.Frame(self.tab_sliders, bg=THEME["panel"])
+        nanite_row.pack(fill="x", padx=16, pady=(0, 8))
+        tk.Checkbutton(
+            nanite_row,
+            text="Disable Nanite (experimental)",
+            variable=self.nanite_disabled_var,
+            command=self.save_nanite_profile_setting,
+            bg=THEME["panel"],
+            fg=THEME["warn"],
+            activebackground=THEME["panel"],
+            activeforeground=THEME["warn"],
+            selectcolor=THEME["field"],
+            font=("Arial", 9, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            nanite_row,
+            text="Writes r.Nanite=0 to Engine.ini when enabled. Disabling Nanite "
+                 "may increase draw calls and reduce performance in detailed scenes.",
+            bg=THEME["panel"],
+            fg=THEME["fg_dim"],
+            font=("Arial", 8),
+            wraplength=820,
+            justify="left",
+        ).pack(anchor="w", padx=(22, 0))
         sc = tk.Frame(self.tab_sliders, bg=THEME["panel"])
         sc.pack(fill="both", expand=True, padx=10, pady=10)
         scroll_frame = self._make_scrollable(sc)
@@ -2305,6 +2338,17 @@ class CaffzyGraphicsProgInject:
         actions.pack(fill="x", padx=15, pady=8)
         tk.Button(actions, text="SAVE QUALITY TO THIS PROFILE", command=self.save_quality_profile, bg=THEME["field"], fg=THEME["success"], relief="flat", padx=10, pady=6).pack(side="left")
         self._load_quality_for_profile(self.selected_profile.get())
+
+    def save_nanite_profile_setting(self):
+        name = self.selected_profile.get()
+        profiles = self.settings.get("nanite_disabled_profiles", {})
+        if not isinstance(profiles, dict):
+            profiles = {}
+        profiles[name] = bool(self.nanite_disabled_var.get())
+        self.settings["nanite_disabled_profiles"] = profiles
+        self._save_settings()
+        state = "disabled" if profiles[name] else "normal game behaviour"
+        self.write_log_message(f"NANITE: {state} selected for profile '{name}'")
 
     def _quality_values(self):
         result = {}
@@ -3797,6 +3841,11 @@ class CaffzyGraphicsProgInject:
             if key in data:
                 cfg["val"].set(clamp_cvar(key, data[key], self.pool_cap) if key in CVAR_LIMITS else data[key])
         self.selected_profile.set(target)
+        nanite_profiles = self.settings.get("nanite_disabled_profiles", {})
+        if not isinstance(nanite_profiles, dict):
+            nanite_profiles = {}
+        if hasattr(self, "nanite_disabled_var"):
+            self.nanite_disabled_var.set(bool(nanite_profiles.get(target, False)))
         self._apply_profile_display_entry(target)
         self._load_quality_for_profile(target)
         self._save_settings()
@@ -4096,14 +4145,24 @@ class CaffzyGraphicsProgInject:
 
 
     def build_scalability_payload(self):
-        """Lumen-only payload for Engine.ini."""
+        """Build and validate the managed Lumen Engine.ini payload."""
         values = {key: self._slider_value(key) for key in self.slider_vars if key in CVAR_LIMITS}
         quality = self._quality_values() if hasattr(self, "quality_vars") else {}
         values.update(quality)
-        return build_lumen_only_payload(
-            values, self.selected_profile.get(),
-            force_dx12=bool(self.settings.get("force_dx12", False))
+        profiles = self.settings.get("nanite_disabled_profiles", {})
+        if not isinstance(profiles, dict):
+            profiles = {}
+        profile = self.selected_profile.get()
+        payload = build_lumen_only_payload(
+            values,
+            profile,
+            force_dx12=bool(self.settings.get("force_dx12", False)),
+            disable_nanite=bool(profiles.get(profile, False)),
         )
+        problems = validate_lumen_payload(payload, self.pool_cap)
+        if problems:
+            raise ValueError("Lumen payload validation failed: " + "; ".join(problems))
+        return payload
 
     def _write_text_atomic(self, filename, text):
         path = self._target_path(filename)
@@ -4406,6 +4465,102 @@ class CaffzyGraphicsProgInject:
             self.write_log_message("INJECT & LAUNCH: aborted - injection failed, game not launched")
 
 
+def validate_lumen_payload(payload, pool_cap=8192):
+    """Reject malformed or unapproved settings before Engine.ini is changed."""
+    problems = []
+    lines = str(payload).splitlines()
+
+    if not lines or not lines[0].lstrip().startswith(MARKER):
+        return ["missing managed-block start marker"]
+    if lines[-1].strip() != "; END CAFFZY LUMEN OVERRIDES":
+        return ["missing managed-block end marker"]
+
+    quality_ranges = {
+        key: (
+            lo,
+            min(hi, pool_cap) if key == "r.Streaming.PoolSize" else hi,
+            is_int,
+        )
+        for key, _label, lo, hi, is_int in QUALITY_SPECS
+    }
+
+    allowed_sections = {
+        "[/Script/Engine.RendererSettings]",
+        "[SystemSettings]",
+        "[/Script/WindowsTargetPlatform.WindowsTargetSettings]",
+    }
+    seen = set()
+    section = ""
+
+    for line_number, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or line.startswith((";", "#")):
+            continue
+
+        if line.startswith("[") and line.endswith("]"):
+            section = line
+            if section not in allowed_sections:
+                problems.append(f"line {line_number}: unexpected section {section}")
+            continue
+
+        if "=" not in line:
+            problems.append(f"line {line_number}: malformed setting")
+            continue
+
+        key, value = (part.strip() for part in line.split("=", 1))
+        identity = (section, key)
+        if identity in seen:
+            problems.append(f"line {line_number}: duplicate key {key}")
+            continue
+        seen.add(identity)
+
+        if key == "r.Nanite":
+            if section != "[SystemSettings]" or value != "0":
+                problems.append(f"line {line_number}: invalid Nanite setting")
+            continue
+
+        if key == "DefaultGraphicsRHI":
+            if (
+                section != "[/Script/WindowsTargetPlatform.WindowsTargetSettings]"
+                or value != "DefaultGraphicsRHI_DX12"
+            ):
+                problems.append(f"line {line_number}: invalid DX12 setting")
+            continue
+
+        if key in CVAR_LIMITS:
+            expected_section = (
+                "[/Script/Engine.RendererSettings]"
+                if key == "r.DynamicGlobalIlluminationMethod"
+                else "[SystemSettings]"
+            )
+            lo, hi, is_int = CVAR_LIMITS[key]
+        elif key in quality_ranges:
+            expected_section = "[SystemSettings]"
+            lo, hi, is_int = quality_ranges[key]
+        else:
+            problems.append(f"line {line_number}: unapproved CVar {key}")
+            continue
+
+        if section != expected_section:
+            problems.append(f"line {line_number}: {key} in unexpected section")
+            continue
+
+        try:
+            number = float(value)
+            if not __import__("math").isfinite(number):
+                raise ValueError
+        except (TypeError, ValueError, OverflowError):
+            problems.append(f"line {line_number}: invalid numeric value for {key}")
+            continue
+
+        if number < lo - 1e-6 or number > hi + 1e-6:
+            problems.append(f"line {line_number}: {key} outside {lo}-{hi}")
+        if is_int and abs(number - round(number)) > 1e-6:
+            problems.append(f"line {line_number}: {key} must be an integer")
+
+    return problems
+
+
 def merge_lumen_config(existing_text, payload):
     """Reversibly replace Lumen CVars in matching sections only."""
     import base64
@@ -4524,7 +4679,7 @@ def merge_lumen_config(existing_text, payload):
 
 
 
-def build_lumen_only_payload(values=None, profile_name="", force_dx12=False):
+def build_lumen_only_payload(values=None, profile_name="", force_dx12=False, disable_nanite=False):
     vals = values or {}
     def iv(key, default, lo, hi):
         try:
@@ -4562,6 +4717,8 @@ def build_lumen_only_payload(values=None, profile_name="", force_dx12=False):
         f"r.Lumen.TraceMeshSDFs.Allow={mesh_sdf}",
         f"r.Lumen.TranslucencyVolume.GridPixelSize={translucency_grid}",
     ]
+    if disable_nanite:
+        out.append("r.Nanite=0")
     quality_ranges = {key: (lo, hi, is_int) for key, _label, lo, hi, is_int in QUALITY_SPECS}
     for key, (lo, hi, is_int) in quality_ranges.items():
         try:
