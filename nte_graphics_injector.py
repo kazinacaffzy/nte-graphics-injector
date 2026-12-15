@@ -2,7 +2,7 @@
 """
 Caffzy Graphics Prog Inject
 Graphical tweak injector for NTE: Neverness to Everness (Steam, AppID 4508340).
-Release v6.1.3 - Caffzy Graphic Programming Injector
+Release v6.1.4 - Caffzy Graphic Programming Injector
 """
 
 import glob
@@ -47,7 +47,7 @@ except ImportError:
 # ─────────────────────────────────────────────────────────────────────────────
 # OPERATIONAL CONFIG
 # ─────────────────────────────────────────────────────────────────────────────
-VERSION = "6.1.3"
+VERSION = "6.1.4"
 STEAM_APP_ID = "4508340"
 HOME = os.path.expanduser("~")
 
@@ -133,7 +133,6 @@ DEFAULT_SETTINGS = {
     "quality_overrides": {},
     "profile_screenshots": {},
     "nanite_disabled_profiles": {},
-    "hardware_rt_profiles": {},
 }
 
 THEME = {
@@ -206,6 +205,7 @@ CVAR_SPECS = [
     ("r.Lumen.ScreenProbeGather.ScreenTraces", "GlobalIlluminationQuality", "GI Screen Traces", 0, 1, True, "gi"),
     ("r.Lumen.Reflections.Allow", "GlobalIlluminationQuality", "Lumen Reflections", 0, 1, True, "gi"),
     ("r.Lumen.Reflections.ScreenTraces", "GlobalIlluminationQuality", "Reflection Screen Traces", 0, 1, True, "gi"),
+    ("r.Lumen.Reflections.DownsampleFactor", "GlobalIlluminationQuality", "Reflection Downsample Factor", 1, 2, True, "gi"),
     ("r.Lumen.TraceMeshSDFs.Allow", "GlobalIlluminationQuality", "Lumen Mesh SDF Tracing", 0, 1, True, "gi"),
     ("r.Lumen.TranslucencyVolume.GridPixelSize", "GlobalIlluminationQuality", "Lumen Translucency Grid Pixel Size", 8, 64, True, "gi"),
 ]
@@ -222,13 +222,9 @@ NTE_UI_FLAGS = {
     "UI.ShowRayTracingSettings",
     "UI.ShowFullRayTracingSettings",
 }
-NTE_EXPERIMENTAL_RT_CVARS = {
-    "r.LumenScene.DirectLighting.HardwareRayTracing",
-    "r.LumenScene.Radiosity.HardwareRayTracing",
-}
 ALLOWED_CVARS = (set(CVAR_LIMITS)
                  | {k for ex in GROUP_EXTRAS.values() for k, _ in ex}
-                 | NTE_UI_FLAGS | NTE_EXPERIMENTAL_RT_CVARS)
+                 | NTE_UI_FLAGS)
 
 SLIDER_SPECS = [(k, l, lo, hi, ii, c) for k, _g, l, lo, hi, ii, c in CVAR_SPECS]
 
@@ -246,6 +242,7 @@ PRESET_BASE = {
     "r.Lumen.ScreenProbeGather.ScreenTraces": 1,
     "r.Lumen.Reflections.Allow": 1,
     "r.Lumen.Reflections.ScreenTraces": 1,
+    "r.Lumen.Reflections.DownsampleFactor": 1,
     "r.Lumen.TraceMeshSDFs.Allow": 1,
     "r.Lumen.TranslucencyVolume.GridPixelSize": 32,
 }
@@ -2271,7 +2268,7 @@ class CaffzyGraphicsProgInject:
 
         header = tk.Frame(self.tab_sliders, bg=THEME["panel"])
         header.pack(fill="x", padx=15, pady=8)
-        tk.Label(header, text="Lumen / Ray Tracing Controls", font=("Arial", 13, "bold"), bg=THEME["panel"], fg=THEME["fg"]).pack(side="left")
+        tk.Label(header, text="Lumen & Reflection Controls", font=("Arial", 13, "bold"), bg=THEME["panel"], fg=THEME["fg"]).pack(side="left")
         tk.Button(header, text="↻ RESET PROFILE", command=lambda: self.apply_preset_selection(self.selected_profile.get()), bg=THEME["field"], fg=THEME["info"], relief="flat", bd=0, font=("Arial", 9, "bold"), padx=10).pack(side="right")
         tuning_actions = tk.Frame(self.tab_sliders, bg=THEME["panel"])
         tuning_actions.pack(fill="x", padx=15, pady=(0, 4))
@@ -2279,66 +2276,9 @@ class CaffzyGraphicsProgInject:
         tk.Button(tuning_actions, text="RESET THIS PRESET TO FACTORY / BASE", command=self.reset_preset_overrides, bg=THEME["field"], fg=THEME["warn"], relief="flat", bd=0, font=("Arial", 8, "bold"), padx=8).pack(side="left")
 
         note = tk.Label(self.tab_sliders,
-                        text="Lumen tuning and NTE hidden Lumen / Ray Tracing menu options are managed in Engine.ini. The menu flags reveal options; actual hardware ray-tracing support still depends on the game renderer and GPU.",
+                        text="Lumen and reflection quality controls are managed in Engine.ini. NTE menu visibility flags are separate from renderer capabilities; these sliders tune supported Lumen settings and do not enable hardware ray tracing.",
                         font=("Arial", 9), bg=THEME["panel"], fg=THEME["fg_dim"], wraplength=820, justify="left")
         note.pack(anchor="w", padx=16, pady=(2, 6))
-
-        rt_profiles = self.settings.get("hardware_rt_profiles", {})
-        if not isinstance(rt_profiles, dict):
-            rt_profiles = {}
-        rt_profile = rt_profiles.get(self.selected_profile.get(), {})
-        if not isinstance(rt_profile, dict):
-            rt_profile = {}
-        self.rt_direct_lighting_var = tk.BooleanVar(
-            master=self.tab_sliders,
-            value=bool(rt_profile.get("direct_lighting", False)),
-        )
-        self.rt_radiosity_var = tk.BooleanVar(
-            master=self.tab_sliders,
-            value=bool(rt_profile.get("radiosity", False)),
-        )
-        rt_frame = tk.LabelFrame(
-            self.tab_sliders,
-            text=" EXPERIMENTAL HARDWARE RAY TRACING ",
-            bg=THEME["panel"], fg=THEME["warn"],
-            font=("Arial", 9, "bold"),
-        )
-        rt_frame.pack(fill="x", padx=16, pady=(0, 8))
-        tk.Checkbutton(
-            rt_frame,
-            text="Hardware RT for Lumen Direct Lighting (experimental)",
-            variable=self.rt_direct_lighting_var,
-            command=self.save_hardware_rt_profile_setting,
-            bg=THEME["panel"], fg=THEME["warn"],
-            activebackground=THEME["panel"],
-            activeforeground=THEME["warn"],
-            selectcolor=THEME["field"],
-            font=("Arial", 9, "bold"),
-        ).pack(anchor="w", padx=8, pady=(5, 0))
-        tk.Checkbutton(
-            rt_frame,
-            text="Hardware RT for Lumen Radiosity (experimental)",
-            variable=self.rt_radiosity_var,
-            command=self.save_hardware_rt_profile_setting,
-            bg=THEME["panel"], fg=THEME["warn"],
-            activebackground=THEME["panel"],
-            activeforeground=THEME["warn"],
-            selectcolor=THEME["field"],
-            font=("Arial", 9, "bold"),
-        ).pack(anchor="w", padx=8, pady=(0, 3))
-        tk.Label(
-            rt_frame,
-            text=(
-                "Experimental Unreal Engine CVars. INI acceptance does not "
-                "prove the game uses them. NTE or its renderer may ignore, "
-                "override, or lack these options. Support varies by GPU, "
-                "driver, game build and rendering API. These switches "
-                "cannot add missing renderer capabilities. If the game "
-                "becomes unstable, turn them off and re-apply."
-            ),
-            bg=THEME["panel"], fg=THEME["fg_dim"],
-            font=("Arial", 8), wraplength=820, justify="left",
-        ).pack(anchor="w", padx=24, pady=(0, 6))
 
         nanite_profiles = self.settings.get("nanite_disabled_profiles", {})
         if not isinstance(nanite_profiles, dict):
@@ -2418,22 +2358,6 @@ class CaffzyGraphicsProgInject:
         self._save_settings()
         state = "disabled" if profiles[name] else "normal game behaviour"
         self.write_log_message(f"NANITE: {state} selected for profile '{name}'")
-
-    def save_hardware_rt_profile_setting(self):
-        name = self.selected_profile.get()
-        profiles = self.settings.get("hardware_rt_profiles", {})
-        if not isinstance(profiles, dict):
-            profiles = {}
-        profiles[name] = {
-            "direct_lighting": bool(self.rt_direct_lighting_var.get()),
-            "radiosity": bool(self.rt_radiosity_var.get()),
-        }
-        self.settings["hardware_rt_profiles"] = profiles
-        self._save_settings()
-        self.write_log_message(
-            f"EXPERIMENTAL RT: saved per-profile options for {name}; "
-            "changes apply on next config apply"
-        )
 
     def _quality_values(self):
         result = {}
@@ -3931,18 +3855,6 @@ class CaffzyGraphicsProgInject:
             nanite_profiles = {}
         if hasattr(self, "nanite_disabled_var"):
             self.nanite_disabled_var.set(bool(nanite_profiles.get(target, False)))
-        rt_profiles = self.settings.get("hardware_rt_profiles", {})
-        if not isinstance(rt_profiles, dict):
-            rt_profiles = {}
-        rt_profile = rt_profiles.get(target, {})
-        if not isinstance(rt_profile, dict):
-            rt_profile = {}
-        if hasattr(self, "rt_direct_lighting_var"):
-            self.rt_direct_lighting_var.set(
-                bool(rt_profile.get("direct_lighting", False))
-            )
-        if hasattr(self, "rt_radiosity_var"):
-            self.rt_radiosity_var.set(bool(rt_profile.get("radiosity", False)))
         self._apply_profile_display_entry(target)
         self._load_quality_for_profile(target)
         self._save_settings()
@@ -4250,21 +4162,11 @@ class CaffzyGraphicsProgInject:
         if not isinstance(profiles, dict):
             profiles = {}
         profile = self.selected_profile.get()
-        rt_profiles = self.settings.get("hardware_rt_profiles", {})
-        if not isinstance(rt_profiles, dict):
-            rt_profiles = {}
-        rt_profile = rt_profiles.get(profile, {})
-        if not isinstance(rt_profile, dict):
-            rt_profile = {}
         payload = build_lumen_only_payload(
             values,
             profile,
             force_dx12=bool(self.settings.get("force_dx12", False)),
             disable_nanite=bool(profiles.get(profile, False)),
-            enable_rt_direct_lighting=bool(
-                rt_profile.get("direct_lighting", False)
-            ),
-            enable_rt_radiosity=bool(rt_profile.get("radiosity", False)),
         )
         problems = validate_lumen_payload(payload, self.pool_cap)
         if problems:
@@ -4621,12 +4523,6 @@ def validate_lumen_payload(payload, pool_cap=8192):
             continue
         seen.add(identity)
 
-        if key in NTE_EXPERIMENTAL_RT_CVARS:
-            if section != "[SystemSettings]" or value not in ("0", "1"):
-                problems.append(
-                    f"line {line_number}: invalid experimental hardware RT setting {key}"
-                )
-            continue
 
         if key in NTE_UI_FLAGS:
             if section != "[SystemSettings]" or value != "1":
@@ -4800,7 +4696,6 @@ def merge_lumen_config(existing_text, payload):
 
 def build_lumen_only_payload(
     values=None, profile_name="", force_dx12=False, disable_nanite=False,
-    enable_rt_direct_lighting=False, enable_rt_radiosity=False,
 ):
     vals = values or {}
     def iv(key, default, lo, hi):
@@ -4819,6 +4714,7 @@ def build_lumen_only_payload(
     gi_screen_traces = iv("r.Lumen.ScreenProbeGather.ScreenTraces", 1, 0, 1)
     reflections = iv("r.Lumen.Reflections.Allow", 1, 0, 1)
     reflection_screen_traces = iv("r.Lumen.Reflections.ScreenTraces", 1, 0, 1)
+    reflection_downsample = iv("r.Lumen.Reflections.DownsampleFactor", 1, 1, 2)
     mesh_sdf = iv("r.Lumen.TraceMeshSDFs.Allow", 1, 0, 1)
     translucency_grid = iv("r.Lumen.TranslucencyVolume.GridPixelSize", 32, 8, 64)
     out = [
@@ -4831,10 +4727,6 @@ def build_lumen_only_payload(
         "UI.ShowLumenSettings=1",
         "UI.ShowRayTracingSettings=1",
         "UI.ShowFullRayTracingSettings=1",
-        "r.LumenScene.DirectLighting.HardwareRayTracing="
-        + str(int(bool(enable_rt_direct_lighting))),
-        "r.LumenScene.Radiosity.HardwareRayTracing="
-        + str(int(bool(enable_rt_radiosity))),
         f"r.Lumen.DiffuseIndirect.Allow={diff_allow}",
         f"r.Lumen.DiffuseIndirect.NumDiffuseBounces={bounce}",
         f"r.LumenScene.Radiosity={radiosity}",
@@ -4843,6 +4735,7 @@ def build_lumen_only_payload(
         f"r.Lumen.ScreenProbeGather.ScreenTraces={gi_screen_traces}",
         f"r.Lumen.Reflections.Allow={reflections}",
         f"r.Lumen.Reflections.ScreenTraces={reflection_screen_traces}",
+        f"r.Lumen.Reflections.DownsampleFactor={reflection_downsample}",
         f"r.Lumen.TraceMeshSDFs.Allow={mesh_sdf}",
         f"r.Lumen.TranslucencyVolume.GridPixelSize={translucency_grid}",
     ]
