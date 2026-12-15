@@ -133,6 +133,7 @@ DEFAULT_SETTINGS = {
     "quality_overrides": {},
     "profile_screenshots": {},
     "nanite_disabled_profiles": {},
+    "hardware_rt_profiles": {},
 }
 
 THEME = {
@@ -222,9 +223,14 @@ NTE_UI_FLAGS = {
     "UI.ShowRayTracingSettings",
     "UI.ShowFullRayTracingSettings",
 }
+NTE_EXPERIMENTAL_RT_CVARS = {
+    "r.LumenScene.DirectLighting.HardwareRayTracing",
+    "r.LumenScene.Radiosity.HardwareRayTracing",
+}
 ALLOWED_CVARS = (set(CVAR_LIMITS)
                  | {k for ex in GROUP_EXTRAS.values() for k, _ in ex}
-                 | NTE_UI_FLAGS)
+                 | NTE_UI_FLAGS
+                 | NTE_EXPERIMENTAL_RT_CVARS)
 
 SLIDER_SPECS = [(k, l, lo, hi, ii, c) for k, _g, l, lo, hi, ii, c in CVAR_SPECS]
 
@@ -1108,7 +1114,7 @@ def display_revert_work(kinds):
 class CaffzyGraphicsProgInject:
     def __init__(self, window):
         self.root = window
-        self.root.title("Caffzy Graphic Programming Injector")
+        self.root.title("Caffzy Graphics Injector")
 
         self.base_width = 900
         self.base_height = 900
@@ -1560,7 +1566,7 @@ class CaffzyGraphicsProgInject:
 
     def setup_ui_components(self):
         self._build_title_bar()
-        header = tk.Label(self.root, text="CAFFZY  /  GRAPHIC PROGRAMMING INJECTOR", font=("Arial", 20, "bold"), bg=THEME["bg"], fg=THEME["fg"])
+        header = tk.Label(self.root, text="CAFFZY  /  GRAPHICS INJECTOR", font=("Arial", 20, "bold"), bg=THEME["bg"], fg=THEME["fg"])
         header.pack(pady=15)
         self.register_scalable_widget(header, "Impact", 22, "pady", 15)
 
@@ -1594,7 +1600,7 @@ class CaffzyGraphicsProgInject:
         tb.pack_propagate(False)
         tb.bind("<Button-1>", self.initiate_window_drag_intent)
         tb.bind("<B1-Motion>", self.execute_window_drag_motion)
-        title = tk.Label(tb, text="  CAFFZY GRAPHIC PROGRAMMING INJECTOR", font=("Arial", 10, "bold"), bg=THEME["panel"], fg=THEME["fg_dim"])
+        title = tk.Label(tb, text="  CAFFZY GRAPHICS INJECTOR", font=("Arial", 10, "bold"), bg=THEME["panel"], fg=THEME["fg_dim"])
         title.pack(side="left")
         title.bind("<Button-1>", self.initiate_window_drag_intent)
         title.bind("<B1-Motion>", self.execute_window_drag_motion)
@@ -2311,6 +2317,71 @@ class CaffzyGraphicsProgInject:
             wraplength=820,
             justify="left",
         ).pack(anchor="w", padx=(22, 0))
+        rt_profiles = self.settings.get("hardware_rt_profiles", {})
+        if not isinstance(rt_profiles, dict):
+            rt_profiles = {}
+        rt_saved = rt_profiles.get(self.selected_profile.get(), {})
+        if not isinstance(rt_saved, dict):
+            rt_saved = {}
+
+        self.rt_direct_lighting_var = tk.BooleanVar(
+            master=self.tab_sliders,
+            value=bool(rt_saved.get("direct_lighting", False)),
+        )
+        self.rt_radiosity_var = tk.BooleanVar(
+            master=self.tab_sliders,
+            value=bool(rt_saved.get("radiosity", False)),
+        )
+
+        rt_row = tk.LabelFrame(
+            self.tab_sliders,
+            text=" EXPERIMENTAL HARDWARE RAY TRACING ",
+            bg=THEME["panel"],
+            fg=THEME["warn"],
+            font=("Arial", 9, "bold"),
+        )
+        rt_row.pack(fill="x", padx=16, pady=(0, 8))
+
+        tk.Checkbutton(
+            rt_row,
+            text="Hardware RT — Direct Lighting",
+            variable=self.rt_direct_lighting_var,
+            command=self.save_hardware_rt_profile_setting,
+            bg=THEME["panel"],
+            fg=THEME["fg"],
+            activebackground=THEME["panel"],
+            activeforeground=THEME["fg"],
+            selectcolor=THEME["field"],
+            font=("Arial", 9, "bold"),
+        ).pack(anchor="w", padx=8, pady=(4, 0))
+
+        tk.Checkbutton(
+            rt_row,
+            text="Hardware RT — Radiosity",
+            variable=self.rt_radiosity_var,
+            command=self.save_hardware_rt_profile_setting,
+            bg=THEME["panel"],
+            fg=THEME["fg"],
+            activebackground=THEME["panel"],
+            activeforeground=THEME["fg"],
+            selectcolor=THEME["field"],
+            font=("Arial", 9, "bold"),
+        ).pack(anchor="w", padx=8)
+
+        tk.Label(
+            rt_row,
+            text=(
+                "Experimental Engine settings. Each option is independent and "
+                "OFF by default. The game may ignore these CVars; enabling them "
+                "does not guarantee hardware ray tracing will work."
+            ),
+            bg=THEME["panel"],
+            fg=THEME["fg_dim"],
+            font=("Arial", 8),
+            wraplength=820,
+            justify="left",
+        ).pack(anchor="w", padx=30, pady=(0, 6))
+
         sc = tk.Frame(self.tab_sliders, bg=THEME["panel"])
         sc.pack(fill="both", expand=True, padx=10, pady=10)
         scroll_frame = self._make_scrollable(sc)
@@ -2358,6 +2429,22 @@ class CaffzyGraphicsProgInject:
         self._save_settings()
         state = "disabled" if profiles[name] else "normal game behaviour"
         self.write_log_message(f"NANITE: {state} selected for profile '{name}'")
+
+    def save_hardware_rt_profile_setting(self):
+        name = self.selected_profile.get()
+        profiles = self.settings.get("hardware_rt_profiles", {})
+        if not isinstance(profiles, dict):
+            profiles = {}
+
+        profiles[name] = {
+            "direct_lighting": bool(self.rt_direct_lighting_var.get()),
+            "radiosity": bool(self.rt_radiosity_var.get()),
+        }
+        self.settings["hardware_rt_profiles"] = profiles
+        self._save_settings()
+        self.write_log_message(
+            f"HARDWARE RT: saved independent options for profile {name!r}"
+        )
 
     def _quality_values(self):
         result = {}
@@ -3855,6 +3942,22 @@ class CaffzyGraphicsProgInject:
             nanite_profiles = {}
         if hasattr(self, "nanite_disabled_var"):
             self.nanite_disabled_var.set(bool(nanite_profiles.get(target, False)))
+
+        rt_profiles = self.settings.get("hardware_rt_profiles", {})
+        if not isinstance(rt_profiles, dict):
+            rt_profiles = {}
+        rt_saved = rt_profiles.get(target, {})
+        if not isinstance(rt_saved, dict):
+            rt_saved = {}
+        if hasattr(self, "rt_direct_lighting_var"):
+            self.rt_direct_lighting_var.set(
+                bool(rt_saved.get("direct_lighting", False))
+            )
+        if hasattr(self, "rt_radiosity_var"):
+            self.rt_radiosity_var.set(
+                bool(rt_saved.get("radiosity", False))
+            )
+
         self._apply_profile_display_entry(target)
         self._load_quality_for_profile(target)
         self._save_settings()
@@ -4162,11 +4265,24 @@ class CaffzyGraphicsProgInject:
         if not isinstance(profiles, dict):
             profiles = {}
         profile = self.selected_profile.get()
+        rt_profiles = self.settings.get("hardware_rt_profiles", {})
+        if not isinstance(rt_profiles, dict):
+            rt_profiles = {}
+        rt_saved = rt_profiles.get(profile, {})
+        if not isinstance(rt_saved, dict):
+            rt_saved = {}
+
         payload = build_lumen_only_payload(
             values,
             profile,
             force_dx12=bool(self.settings.get("force_dx12", False)),
             disable_nanite=bool(profiles.get(profile, False)),
+            enable_rt_direct_lighting=bool(
+                rt_saved.get("direct_lighting", False)
+            ),
+            enable_rt_radiosity=bool(
+                rt_saved.get("radiosity", False)
+            ),
         )
         problems = validate_lumen_payload(payload, self.pool_cap)
         if problems:
@@ -4529,6 +4645,13 @@ def validate_lumen_payload(payload, pool_cap=8192):
                 problems.append(f"line {line_number}: invalid NTE graphics-menu flag {key}")
             continue
 
+        if key in NTE_EXPERIMENTAL_RT_CVARS:
+            if section != "[SystemSettings]" or value not in {"0", "1"}:
+                problems.append(
+                    f"line {line_number}: invalid experimental hardware RT setting {key}"
+                )
+            continue
+
         if key == "r.Nanite":
             if section != "[SystemSettings]" or value != "0":
                 problems.append(f"line {line_number}: invalid Nanite setting")
@@ -4696,6 +4819,7 @@ def merge_lumen_config(existing_text, payload):
 
 def build_lumen_only_payload(
     values=None, profile_name="", force_dx12=False, disable_nanite=False,
+    enable_rt_direct_lighting=False, enable_rt_radiosity=False,
 ):
     vals = values or {}
     def iv(key, default, lo, hi):
@@ -4727,6 +4851,10 @@ def build_lumen_only_payload(
         "UI.ShowLumenSettings=1",
         "UI.ShowRayTracingSettings=1",
         "UI.ShowFullRayTracingSettings=1",
+        "r.LumenScene.DirectLighting.HardwareRayTracing="
+        + ("1" if enable_rt_direct_lighting is True else "0"),
+        "r.LumenScene.Radiosity.HardwareRayTracing="
+        + ("1" if enable_rt_radiosity is True else "0"),
         f"r.Lumen.DiffuseIndirect.Allow={diff_allow}",
         f"r.Lumen.DiffuseIndirect.NumDiffuseBounces={bounce}",
         f"r.LumenScene.Radiosity={radiosity}",
