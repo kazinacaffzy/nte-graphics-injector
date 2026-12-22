@@ -53,6 +53,12 @@ def main() -> int:
         + "Keep the complete NTEGraphicsInjector folder together." + chr(10)
         + "This is a native Windows build for " + arch + "." + chr(10)
         + "Linux builds must be produced separately." + chr(10)
+        + chr(10)
+        + "WINDOWS DISPLAY AND COLOR LIMITATIONS" + chr(10)
+        + "This Windows release does not support ICC profile assignment or "
+        + "application, DDC/CI monitor controls, or display/color "
+        + "configuration. Use Windows settings for display and color "
+        + "management." + chr(10)
     )
 
     temporary_archive = None

@@ -65,6 +65,9 @@ class TestWindowsRelease(unittest.TestCase):
             readme = archive.read(prefix + "README.txt").decode("utf-8")
             self.assertIn("NTE Graphics Injector 6.1.1", readme)
             self.assertIn("native Windows build", readme)
+            self.assertIn("ICC profile assignment or application", readme)
+            self.assertIn("DDC/CI monitor controls", readme)
+            self.assertIn("display/color configuration", readme)
 
     def test_empty_build_is_rejected(self):
         (self.build / "NTEGraphicsInjector.exe").unlink()
