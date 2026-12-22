@@ -2,7 +2,7 @@
 """
 Caffzy Graphics Prog Inject
 Graphical tweak injector for NTE: Neverness to Everness (Steam, AppID 4508340).
-Release v6.1.4 - Caffzy Graphic Programming Injector
+Release v6.1.5 - Caffzy Graphic Programming Injector
 """
 
 import glob
@@ -47,7 +47,7 @@ except ImportError:
 # ─────────────────────────────────────────────────────────────────────────────
 # OPERATIONAL CONFIG
 # ─────────────────────────────────────────────────────────────────────────────
-VERSION = "6.1.4"
+VERSION = "6.1.5"
 STEAM_APP_ID = "4508340"
 HOME = os.path.expanduser("~")
 
